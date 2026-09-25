@@ -19,8 +19,10 @@ G/R/S, Tab + face select, E extrude, I inset, Ctrl+R loop cut, Ctrl+B bevel,
 materials, modifiers, Shift+D, M (collections), lights, camera, F12.
 
 A .blend enters tutorial mode when its scene has `sysml_tutorial_active`
-set (docs/tutorial/town_tutorial.blend); Help ▸ *Town Tutorial* starts it
-in any file. Progress (`sysml_tutorial_step`) is saved with the file.
+set (docs/tutorial/*.blend); `sysml_tutorial_id` picks the tutorial (the
+town build here, the donut in sysml_tutorial_donut.py — other modules add
+theirs with `register_tutorial`). Help ▸ *<tutorial>* starts one in any
+file. Progress (`sysml_tutorial_step`) is saved with the file.
 """
 
 import json
@@ -413,7 +415,7 @@ def solve_render(context):
     sc["sysml_tutorial_rendered"] = True
 
 
-STEPS = [
+TOWN_STEPS = [
     {"title": "Welcome — look around",
      "lines": ["This tutorial builds a small town while you learn Blender's core tools.",
                "Orbit: middle-mouse drag · Pan: Shift + middle-mouse · Zoom: wheel",
@@ -498,6 +500,31 @@ STEPS = [
 
 
 # --------------------------------------------------------------------------- #
+# Registry: several tutorials share this engine                                #
+# --------------------------------------------------------------------------- #
+
+TUTORIALS = {
+    "town": {"title": "Town Tutorial", "label": "Build a small town",
+             "description": "Roads, ground, box-modelled houses, materials, modifiers, foliage, light, camera, render.",
+             "steps": TOWN_STEPS},
+}
+DEFAULT_TUTORIAL = "town"
+
+
+def register_tutorial(ident, title, label, description, steps):
+    TUTORIALS[ident] = {"title": title, "label": label, "description": description, "steps": steps}
+
+
+def tutorial_id(context):
+    ident = context.scene.get("sysml_tutorial_id", DEFAULT_TUTORIAL)
+    return ident if ident in TUTORIALS else DEFAULT_TUTORIAL
+
+
+def steps_of(context):
+    return TUTORIALS[tutorial_id(context)]["steps"]
+
+
+# --------------------------------------------------------------------------- #
 # State                                                                         #
 # --------------------------------------------------------------------------- #
 
@@ -506,11 +533,11 @@ def is_active(context):
 
 
 def current_step(context):
-    return max(0, min(int(context.scene.get("sysml_tutorial_step", 0)), len(STEPS) - 1))
+    return max(0, min(int(context.scene.get("sysml_tutorial_step", 0)), len(steps_of(context)) - 1))
 
 
 def set_step(context, index):
-    context.scene["sysml_tutorial_step"] = max(0, min(index, len(STEPS) - 1))
+    context.scene["sysml_tutorial_step"] = max(0, min(index, len(steps_of(context)) - 1))
     _status["step"] = -1
     _tag_redraw()
 
@@ -518,7 +545,7 @@ def set_step(context, index):
 def evaluate(context):
     i = current_step(context)
     try:
-        ok = bool(STEPS[i]["check"](context))
+        ok = bool(steps_of(context)[i]["check"](context))
     except Exception:
         ok = False
     changed = (ok != _status["ok"]) or (i != _status["step"])
@@ -557,7 +584,8 @@ def _draw_overlay():
     if context.space_data is None or context.space_data.type != 'VIEW_3D' or not is_active(context):
         return
     i = current_step(context)
-    step = STEPS[i]
+    steps = steps_of(context)
+    step = steps[i]
     ok = _status["ok"] if _status["step"] == i else False
     region = context.region
     scale = context.preferences.system.ui_scale
@@ -565,7 +593,7 @@ def _draw_overlay():
     pad = 12 * scale
     x0, y_top = 70 * scale, region.height - 110 * scale
     width = min(region.width - x0 - 20 * scale, 720 * scale)
-    lines = ["Step %d / %d · %s" % (i + 1, len(STEPS), step["title"])] + step["lines"] + \
+    lines = ["%s · Step %d / %d · %s" % (TUTORIALS[tutorial_id(context)]["title"], i + 1, len(steps), step["title"])] + step["lines"] + \
             ["Keys: " + step["keys"], "✓ Done — press Next in the Tutorial tab" if ok else "… waiting for this step (or use Do it for me)"]
     blf.size(font, int(13 * scale))
     line_h = 20 * scale
@@ -605,8 +633,13 @@ def _draw_overlay():
 # Start / stop                                                                  #
 # --------------------------------------------------------------------------- #
 
-def start(context, reset=False):
+def start(context, reset=False, tutorial=None):
     global _draw_handle, _timer_registered
+    if tutorial and tutorial in TUTORIALS and tutorial != context.scene.get("sysml_tutorial_id"):
+        context.scene["sysml_tutorial_id"] = tutorial
+        reset = True
+    if "sysml_tutorial_id" not in context.scene:      # ID properties have no setdefault()
+        context.scene["sysml_tutorial_id"] = DEFAULT_TUTORIAL
     context.scene["sysml_tutorial_active"] = True
     if reset or "sysml_tutorial_step" not in context.scene:
         context.scene["sysml_tutorial_step"] = 0
@@ -649,16 +682,22 @@ def _on_load(dummy=None):
 # Operators / UI                                                                #
 # --------------------------------------------------------------------------- #
 
+def _tutorial_items(self, context):
+    return [(k, v["title"], v["description"]) for k, v in TUTORIALS.items()]
+
+
 class WM_OT_tutorial_start(bpy.types.Operator):
-    """Start (or restart) the small-town tutorial in this file"""
+    """Start (or restart) a guided tutorial in this file"""
     bl_idname = "wm.sysml_tutorial_start"
-    bl_label = "Town Tutorial"
+    bl_label = "Start Tutorial"
     bl_options = {'REGISTER', 'UNDO'}
 
     reset: bpy.props.BoolProperty(name="Restart from step 1", default=False)
+    tutorial: bpy.props.StringProperty(name="Tutorial", default="",
+                                       description="Tutorial id (empty = the file's current one)")
 
     def execute(self, context):
-        start(context, reset=self.reset)
+        start(context, reset=self.reset, tutorial=self.tutorial or None)
         return {'FINISHED'}
 
 
@@ -696,7 +735,7 @@ class WM_OT_tutorial_solve(bpy.types.Operator):
         if context.mode != 'OBJECT':
             bpy.ops.object.mode_set(mode='OBJECT')
         try:
-            STEPS[i]["solve"](context)
+            steps_of(context)[i]["solve"](context)
         except Exception as exc:
             self.report({'ERROR'}, "could not perform step: %s" % exc)
             return {'CANCELLED'}
@@ -710,22 +749,26 @@ class VIEW3D_PT_tutorial(bpy.types.Panel):
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
     bl_category = "Tutorial"
-    bl_label = "Town Tutorial"
+    bl_label = "Tutorials"
 
     def draw(self, context):
         layout = self.layout
         if not is_active(context):
-            layout.label(text="Build a small town, step by step.", icon='INFO')
-            layout.operator(WM_OT_tutorial_start.bl_idname, icon='PLAY', text="Start Tutorial")
+            layout.label(text="Guided, step-by-step tutorials:", icon='INFO')
+            for ident, t in TUTORIALS.items():
+                op = layout.operator(WM_OT_tutorial_start.bl_idname, icon='PLAY', text=t["label"])
+                op.tutorial, op.reset = ident, True
             return
+        steps = steps_of(context)
         i = current_step(context)
-        step = STEPS[i]
+        step = steps[i]
         ok = _status["ok"] if _status["step"] == i else evaluate(context)[0]
         col = layout.column()
-        col.label(text="Step %d of %d" % (i + 1, len(STEPS)), icon='SEQUENCE')
+        col.label(text=TUTORIALS[tutorial_id(context)]["title"], icon='HELP')
+        col.label(text="Step %d of %d" % (i + 1, len(steps)), icon='SEQUENCE')
         row = col.row()
         row.scale_y = 0.6
-        for n in range(len(STEPS)):
+        for n in range(len(steps)):
             sub = row.row()
             sub.alert = n == i
             sub.label(text="", icon='CHECKBOX_HLT' if n < i or (n == i and ok) else 'CHECKBOX_DEHLT')
@@ -742,11 +785,12 @@ class VIEW3D_PT_tutorial(bpy.types.Panel):
         sub.enabled = i > 0
         sub.operator(WM_OT_tutorial_step.bl_idname, text="Back", icon='TRIA_LEFT').delta = -1
         sub = row.row(align=True)
-        sub.enabled = i < len(STEPS) - 1
+        sub.enabled = i < len(steps) - 1
         sub.operator(WM_OT_tutorial_step.bl_idname, text="Next" if ok else "Skip", icon='TRIA_RIGHT').delta = 1
         layout.operator(WM_OT_tutorial_solve.bl_idname, icon='AUTO')
         row = layout.row(align=True)
-        row.operator(WM_OT_tutorial_start.bl_idname, text="Restart", icon='LOOP_BACK').reset = True
+        op = row.operator(WM_OT_tutorial_start.bl_idname, text="Restart", icon='LOOP_BACK')
+        op.reset, op.tutorial = True, ""
         row.operator(WM_OT_tutorial_stop.bl_idname, text="Exit", icon='X')
 
 
@@ -764,7 +808,9 @@ def _wrapped(layout, text, width):
 
 def _menu_help(self, context):
     self.layout.separator()
-    self.layout.operator(WM_OT_tutorial_start.bl_idname, icon='PLAY')
+    for ident, t in TUTORIALS.items():
+        op = self.layout.operator(WM_OT_tutorial_start.bl_idname, icon='PLAY', text=t["title"])
+        op.tutorial, op.reset = ident, False
 
 
 classes = (WM_OT_tutorial_start, WM_OT_tutorial_stop, WM_OT_tutorial_step, WM_OT_tutorial_solve,

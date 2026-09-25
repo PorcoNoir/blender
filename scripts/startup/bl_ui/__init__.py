@@ -33,6 +33,7 @@ _modules = [
     "sysml_pcg_crg",
     "sysml_pcg_roads",
     "sysml_tutorial",
+    "sysml_tutorial_donut",
     "properties_animviz",
     "properties_constraint",
     "properties_data_armature",

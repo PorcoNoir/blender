@@ -1,4 +1,12 @@
-# Town Tutorial (tutorial mode)
+# Tutorial mode
+
+Two guided tutorials share one engine (`scripts/startup/bl_ui/sysml_tutorial.py`;
+others register with `register_tutorial`). A `.blend` picks its tutorial with the
+scene property `sysml_tutorial_id` (`town` / `donut`) and enters the mode when
+`sysml_tutorial_active` is set; Help ▸ *Town Tutorial* / *Donut Tutorial* starts
+either in any file.
+
+# Town Tutorial
 
 `town_tutorial.blend` opens in **tutorial mode**: a guided, 13-step walkthrough
 that builds a small town while covering Blender's core modelling toolkit.
@@ -42,3 +50,29 @@ bpy.ops.wm.save_as_mainfile(filepath='docs/tutorial/town_tutorial.blend')"
 
 `town_tutorial_complete.blend` (produced by running **Do it for me** on every
 step) is what the finished town looks like.
+
+# Donut Tutorial
+
+`donut_tutorial.blend` (`sysml_tutorial_donut.py`) follows the structure of the
+classic Blender Guru beginner donut series (Blender 4.0 edition, 14 parts) as
+18 steps with live checks and *Do it for me*, at real-world scale (10 cm
+donut):
+
+| Series part | Steps | Skills |
+|---|---|---|
+| 1 Introduction | Welcome · Add the torus · Save | navigation, Shift+A, Adjust Last Operation, Ctrl+S |
+| 2 Basic modelling | Subdivision Surface & Shade Smooth · Proportional editing | Ctrl+2, Shade Smooth, O, Alt+S |
+| 3 Modelling the icing | Model the icing · Solidify and snap the rim | face select, Shift+D, P, Solidify, snapping |
+| 4 Sculpting | Sculpt the drips | Sculpt Mode Grab / Inflate / Smooth |
+| 5 Shading | Shading | Principled BSDF, subsurface, Material Preview |
+| 6–7 Geometry nodes | Sprinkles · Long sprinkles | Distribute Points on Faces, Instance on Points, Collection Info, Pick Instance, Random Value |
+| 8 Rendering | Rendering | Cycles, GPU (Metal), denoise |
+| 9 Layout | Layout | plate, table, camera, depth of field |
+| 10 Lighting | Lighting | three-point Area lights |
+| 11 Compositing | Compositing | Glare, Lens Distortion (5.x compositor node group) |
+| 12 Animation | Animation | keyframes, parenting, linear interpolation |
+| 13 Rendering | Render output | FFmpeg / PNG sequence, frame range |
+| 14 Finale | Finale | F12 |
+
+`donut_tutorial_complete.blend` (produced by running **Do it for me** on every
+step) is the finished donut.
