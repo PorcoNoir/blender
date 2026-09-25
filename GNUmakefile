@@ -20,6 +20,8 @@ Blender Convenience Targets
    * cycles:        Build Cycles standalone only, without Blender.
    * bpy:           Build as a python module which can be loaded from python directly.
    * developer:     Enable faster builds, error checking and tests, recommended for developers.
+   * apple_silicon: macOS arm64 build tuned for Metal + the build machine's CPU (ThinLTO, unity,
+                    ccache, ninja) — build_files/cmake/config/blender_apple_silicon.cmake.
    * ninja:         Use ninja build tool for faster builds.
    * ccache:        Use ccache for faster rebuilds.
 
@@ -315,6 +317,11 @@ ifneq "$(filter developer, $(MAKECMDGOALS))" ""
 	CMAKE_CONFIG_ARGS:=-C"$(BLENDER_DIR)/build_files/cmake/config/blender_developer.cmake" $(CMAKE_CONFIG_ARGS)
 endif
 
+ifneq "$(filter apple_silicon, $(MAKECMDGOALS))" ""
+	BUILD_DIR:=$(BUILD_DIR)_apple_silicon
+	CMAKE_CONFIG_ARGS:=-C"$(BLENDER_DIR)/build_files/cmake/config/blender_apple_silicon.cmake" $(CMAKE_CONFIG_ARGS) -G Ninja
+endif
+
 ifneq "$(filter ccache, $(MAKECMDGOALS))" ""
 	CMAKE_CONFIG_ARGS:=-DWITH_COMPILER_CCACHE=YES $(CMAKE_CONFIG_ARGS)
 endif
@@ -338,6 +345,11 @@ else
 	else
 		DEPS_BUILD_COMMAND:="$(BLENDER_DIR)/build_files/build_environment/linux/make_deps_wrapper.sh" -s
 	endif
+endif
+
+ifneq "$(filter apple_silicon, $(MAKECMDGOALS))" ""
+	BUILD_COMMAND:=ninja
+	DEPS_BUILD_COMMAND:=ninja
 endif
 
 # -----------------------------------------------------------------------------
@@ -423,6 +435,7 @@ cycles: all
 headless: all
 bpy: all
 developer: all
+apple_silicon: all
 ninja: all
 ccache: all
 

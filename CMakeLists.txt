@@ -956,6 +956,30 @@ else()
   set(WITH_METAL_BACKEND OFF)
 endif()
 
+# Apple Silicon code generation (see build_files/cmake/config/blender_apple_silicon.cmake).
+# Declared for every macOS build (CMAKE_OSX_ARCHITECTURES is only known once
+# platform_apple_xcode is included, later); platform_apple.cmake applies them
+# on arm64 only.
+if(APPLE)
+  set(WITH_APPLE_SILICON_CPU "" CACHE STRING "\
+Apple Silicon CPU to tune for (Clang -mcpu=): empty keeps the portable arm64 \
+baseline; 'native' tunes for the build machine; or an explicit core such as \
+apple-m1 / apple-m4 / apple-m5. Binaries tuned for a newer core than the \
+target machine will crash on launch."
+  )
+  set_property(CACHE WITH_APPLE_SILICON_CPU PROPERTY STRINGS "" native apple-m1 apple-m2 apple-m3 apple-m4 apple-m5)
+  mark_as_advanced(WITH_APPLE_SILICON_CPU)
+  option(WITH_APPLE_LTO "\
+Enable Clang ThinLTO for Release/RelWithDebInfo builds on Apple Silicon \
+(cross-module inlining; slower links, more memory)."
+    OFF
+  )
+  mark_as_advanced(WITH_APPLE_LTO)
+else()
+  set(WITH_APPLE_SILICON_CPU "")
+  set(WITH_APPLE_LTO OFF)
+endif()
+
 if(WIN32)
   getDefaultWindowsPrefixBase(CMAKE_GENERIC_PROGRAM_FILES)
   set(CPACK_INSTALL_PREFIX ${CMAKE_GENERIC_PROGRAM_FILES}/)
@@ -2610,6 +2634,12 @@ if(FIRST_RUN)
     info_cfg_text("Rendering (Cycles):")
     info_cfg_option(WITH_CYCLES_OSL)
     info_cfg_option(WITH_CYCLES_EMBREE)
+    if(APPLE)
+      info_cfg_option(WITH_CYCLES_DEVICE_METAL)
+      info_cfg_option(WITH_METAL_BACKEND)
+      info_cfg_option(WITH_APPLE_SILICON_CPU)
+      info_cfg_option(WITH_APPLE_LTO)
+    endif()
     info_cfg_option(WITH_CYCLES_PATH_GUIDING)
     if(NOT APPLE)
       info_cfg_option(WITH_CYCLES_DEVICE_OPTIX)

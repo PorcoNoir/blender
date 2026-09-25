@@ -29,6 +29,10 @@ _modules = [
     "sysml_validate",
     "sysml_geometry",
     "sysml_library",
+    "sysml_pcg",
+    "sysml_pcg_crg",
+    "sysml_pcg_roads",
+    "sysml_tutorial",
     "properties_animviz",
     "properties_constraint",
     "properties_data_armature",
@@ -133,6 +137,12 @@ def register():
     for mod in _modules_loaded:
         for cls in mod.classes:
             register_class(cls)
+    # Optional per-module hooks (menu entries, app handlers, timers) — used by
+    # the Blender-SML modules (sysml_pcg, sysml_tutorial).
+    for mod in _modules_loaded:
+        hook = getattr(mod, "register_hooks", None)
+        if hook is not None:
+            hook()
 
     space_filebrowser.register_props()
     properties_paint_common.register()
@@ -201,6 +211,10 @@ def unregister():
 
     properties_paint_common.unregister()
 
+    for mod in reversed(_modules_loaded):
+        hook = getattr(mod, "unregister_hooks", None)
+        if hook is not None:
+            hook()
     for mod in reversed(_modules_loaded):
         for cls in reversed(mod.classes):
             if cls.is_registered:

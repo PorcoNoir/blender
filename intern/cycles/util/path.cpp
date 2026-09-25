@@ -60,7 +60,6 @@ using path_stat_t = struct stat;
 
 static string cached_path;
 static string cached_user_path;
-static string cached_xdg_cache_path;
 
 namespace {
 
@@ -379,10 +378,13 @@ string path_user_get(const string &sub)
 string path_cache_get(const string &sub)
 {
 #if defined(__linux__) || defined(__APPLE__)
-  if (cached_xdg_cache_path.empty()) {
-    cached_xdg_cache_path = path_xdg_cache_get();
-  }
-  const string result = path_join(cached_xdg_cache_path, "cycles");
+  /* Function-local static: initialised exactly once and thread-safe (C++11
+   * magic statics). The previous lazily-assigned global was racy — the Metal
+   * ShaderCache compiles kernels from several threads at once, and a torn
+   * std::string here produced an invalid path that crashed inside
+   * [NSURL fileURLWithPath:] (nil string) in MetalKernelPipeline::compile. */
+  static const string xdg_cache_path = path_xdg_cache_get();
+  const string result = path_join(xdg_cache_path, "cycles");
   return path_join(result, sub);
 #else
   /* TODO(sergey): What that should be on Windows? */

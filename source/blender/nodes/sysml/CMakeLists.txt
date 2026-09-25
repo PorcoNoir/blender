@@ -62,6 +62,14 @@ add_dependencies(bf_nodes_sysml bf_rna)
 # Blender installs its runtime library dependencies. Build-time the binary lives
 # under the fetched/pinned extern/sml2c/ (populate via tools/sysml/fetch_sml2c.py);
 # the bridge (intern/sml2c_bridge.cc) then resolves it relative to the program dir.
+# The bridge resolves both relative to BKE_appdir_program_dir(): the install
+# prefix root on Windows/Linux, but Blender.app/Contents/MacOS/ inside the
+# bundle on macOS.
+if(APPLE AND NOT WITH_PYTHON_MODULE)
+  set(_SML2C_DESTINATION "Blender.app/Contents/MacOS")
+else()
+  set(_SML2C_DESTINATION ".")
+endif()
 if(WIN32)
   set(_SML2C_RUNTIME ${CMAKE_SOURCE_DIR}/extern/sml2c/bin/windows/sml2c.exe)
 elseif(APPLE)
@@ -70,7 +78,7 @@ else()
   set(_SML2C_RUNTIME ${CMAKE_SOURCE_DIR}/extern/sml2c/bin/linux/sml2c)
 endif()
 if(EXISTS ${_SML2C_RUNTIME})
-  install(PROGRAMS ${_SML2C_RUNTIME} DESTINATION "." COMPONENT Libraries)
+  install(PROGRAMS ${_SML2C_RUNTIME} DESTINATION "${_SML2C_DESTINATION}" COMPONENT Libraries)
 endif()
 unset(_SML2C_RUNTIME)
 
@@ -79,5 +87,6 @@ unset(_SML2C_RUNTIME)
 # pass it to sml2c via --stdlib-path and parts resolve against real library
 # types (SCRUM-624). Committed source, unlike the sml2c binary.
 if(EXISTS ${CMAKE_SOURCE_DIR}/extern/sysml-stdlib)
-  install(DIRECTORY ${CMAKE_SOURCE_DIR}/extern/sysml-stdlib DESTINATION "." COMPONENT Libraries)
+  install(DIRECTORY ${CMAKE_SOURCE_DIR}/extern/sysml-stdlib DESTINATION "${_SML2C_DESTINATION}" COMPONENT Libraries)
 endif()
+unset(_SML2C_DESTINATION)

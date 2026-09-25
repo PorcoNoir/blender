@@ -404,6 +404,37 @@ else()
   set(CMAKE_CXX_FLAGS_RELEASE "-O2 -mdynamic-no-pic")
 endif()
 
+# Apple Silicon: the stock flags target the portable arm64 baseline (armv8.0
+# + NEON via sse2neon). Opt-in per-core tuning and ThinLTO — set from
+# build_files/cmake/config/blender_apple_silicon.cmake (`make apple_silicon`).
+if("${CMAKE_OSX_ARCHITECTURES}" STREQUAL "arm64")
+  if(WITH_APPLE_SILICON_CPU)
+    set(_apple_cpu_flag " -mcpu=${WITH_APPLE_SILICON_CPU}")
+    string(APPEND CMAKE_C_FLAGS_RELEASE "${_apple_cpu_flag}")
+    string(APPEND CMAKE_CXX_FLAGS_RELEASE "${_apple_cpu_flag}")
+    string(APPEND CMAKE_C_FLAGS_RELWITHDEBINFO "${_apple_cpu_flag}")
+    string(APPEND CMAKE_CXX_FLAGS_RELWITHDEBINFO "${_apple_cpu_flag}")
+    unset(_apple_cpu_flag)
+  endif()
+  if(WITH_APPLE_LTO)
+    # ThinLTO: per-module summaries + parallel cross-module optimisation at
+    # link time; the cache makes incremental relinks cheap.
+    string(APPEND CMAKE_C_FLAGS_RELEASE " -flto=thin")
+    string(APPEND CMAKE_CXX_FLAGS_RELEASE " -flto=thin")
+    string(APPEND CMAKE_C_FLAGS_RELWITHDEBINFO " -flto=thin")
+    string(APPEND CMAKE_CXX_FLAGS_RELWITHDEBINFO " -flto=thin")
+    string(APPEND PLATFORM_LINKFLAGS
+      " -flto=thin -Wl,-cache_path_lto,${CMAKE_BINARY_DIR}/lto.cache"
+    )
+    # LTO may inline and drop global functions of the main executable that
+    # nothing in Blender references — including the CPython API that the
+    # bundled Python's extension modules (math, _opcode, ...) resolve against
+    # the executable at run time. -export_dynamic keeps every global symbol
+    # live during LTO; symbols_apple.map still hides the third-party ones.
+    string(APPEND PLATFORM_LINKFLAGS_EXECUTABLE " -Wl,-export_dynamic")
+  endif()
+endif()
+
 # Clang has too low template depth of 128 for libmv.
 string(APPEND CMAKE_CXX_FLAGS " -ftemplate-depth=1024")
 

@@ -109,3 +109,6 @@
 *.blob filter=lfs diff=lfs merge=lfs -text
 *.rgb filter=lfs diff=lfs merge=lfs -text
 scripts/modules/_bpy_internal/assets/remote_library/*_openapi.py linguist-generated=true
+
+# Tutorial files are small; keep them as plain blobs (GitHub refuses LFS uploads to public forks).
+docs/tutorial/*.blend -filter -diff binary
