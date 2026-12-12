@@ -29,6 +29,7 @@ _modules = [
     "sysml_validate",
     "sysml_geometry",
     "sysml_library",
+    "sysml_scene",
     "properties_animviz",
     "properties_constraint",
     "properties_data_armature",

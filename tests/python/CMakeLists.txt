@@ -385,6 +385,12 @@ add_blender_test(
   --python ${CMAKE_CURRENT_LIST_DIR}/bl_sysml_geometry.py
 )
 
+# Scene file — objects, cameras and clips from sml-generator's scene.json. Needs no sml2c.
+add_blender_test(
+  bl_sysml_scene
+  --python ${CMAKE_CURRENT_LIST_DIR}/bl_sysml_scene.py
+)
+
 # Animation Binding A — bundled Occurrences/Time standard library resolves (SCRUM-644).
 add_blender_test(
   bl_sysml_animation_lib

@@ -103,6 +103,39 @@ Map SysML `SpatialItem` shapes to native mesh objects.
 - **Live sync** + **methodology** (`Add Bone Chain`, `Build IK from Connection`,
   `Keyframe Pose`) mirror the geometry track.
 
+## 8. Scene file — shapes and animations kept out of the model
+
+A model does not hold its own 3D data. Two files beside it do, with the
+`Shapes` and `Animations` vocabulary of sysml-library's `scene.library`:
+`<Model>.shape.sysml` (meshes, primitives, surfaces, placements) and
+`<Model>.animation.sysml` (rigs, clips, when they play, sequences of shots).
+sml-generator's Model Atlas plugin reads them (**Tools ▸ Model Atlas ▸ Export
+Scene**) and writes `__sysml__/scene.json`.
+
+- **Import**: File ▸ Import ▸ **SysML Scene (scene.json)**, or
+  `bpy.ops.import_scene.sysml_scene(filepath=…)`. It runs no compiler.
+- **Objects**: one per instance, named by its path (`sys.arm`), parented as the
+  parts are, placed in metres and degrees. A `Mesh` is imported from its file
+  (OBJ, FBX, glTF/GLB, USD, STL, PLY, `.blend`) and corrected to metres, Z up
+  and −Y forward from the statement's `unitScale`, `upAxis` and `forwardAxis`.
+  A `Primitive` is built. With neither, or a missing file, the object is an
+  empty and the import reports the file.
+- **Materials**: an `Appearance` is a Principled material in an object-level
+  slot, so instances of one mesh can differ.
+- **Rigs and clips**: a `Rig` puts its armature under the instance; a `Bone`
+  parents an instance to a bone. Each `Clip` is an NLA track, muted until a cue
+  or a state plays it.
+- **Sequences**: the frame rate and range, one camera per `Shot` bound to a
+  timeline marker (a `follows` shot tracks its target), one strip per `Cue`.
+- **States**: `bl_ui.sysml_scene.play(scene_id, state_id)` switches on the
+  clips a `PlayOn` ties to that state. A simulation that steps the model's
+  state machine calls it.
+- Importing again replaces the scene's objects. An object is bound to its
+  SysML node when an open tree has the usage.
+
+Limits: a clip's own `fps` is not converted, `pingPong` plays as a cycle, and
+a clip's actions are found by the `take` name in the clip's file.
+
 ## Tutorials
 
 Generate the tutorial `.blend`s:

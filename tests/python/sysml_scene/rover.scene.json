@@ -1,0 +1,474 @@
+{
+  "counts": {
+    "definitions": 3,
+    "instances": 6,
+    "scenes": 1,
+    "statements": 22
+  },
+  "definitions": [
+    {
+      "appearance": {
+        "blue": 0.1,
+        "green": 0.1,
+        "line": 23,
+        "red": 0.1,
+        "roughness": 0.9,
+        "source": "Rover.shape.sysml",
+        "statement": "wheelPaint"
+      },
+      "clips": [],
+      "id": "RoverModel::Wheel",
+      "mesh": {
+        "doc": "An OBJ file drawn in millimetres with Y up.",
+        "file": "assets/wheel.obj",
+        "format": "obj",
+        "forwardAxis": "zMinus",
+        "line": 15,
+        "path": "assets/wheel.obj",
+        "source": "Rover.shape.sysml",
+        "statement": "wheelMesh",
+        "unitScale": 0.001,
+        "upAxis": "yPlus"
+      },
+      "name": "Wheel",
+      "plays": []
+    },
+    {
+      "clips": [
+        {
+          "doc": "Frames 1 to 48 of the arm's take; the arm keeps the last pose.",
+          "file": "assets/arm_anim.glb",
+          "firstFrame": 1,
+          "format": "glb",
+          "lastFrame": 48,
+          "line": 30,
+          "path": "assets/arm_anim.glb",
+          "repeatMode": "hold",
+          "source": "Rover.animation.sysml",
+          "statement": "reach",
+          "take": "Reach"
+        }
+      ],
+      "id": "RoverModel::Arm",
+      "name": "Arm",
+      "plays": [],
+      "primitive": {
+        "kind": "box",
+        "line": 30,
+        "sizeX": 0.1,
+        "sizeY": 0.6,
+        "sizeZ": 0.1,
+        "source": "Rover.shape.sysml",
+        "statement": "armBlock"
+      }
+    },
+    {
+      "clips": [
+        {
+          "file": "assets/rover_anim.fbx",
+          "format": "fbx",
+          "line": 17,
+          "path": "assets/rover_anim.fbx",
+          "repeatMode": "cycle",
+          "source": "Rover.animation.sysml",
+          "statement": "idle",
+          "take": "Idle"
+        },
+        {
+          "file": "assets/rover_anim.fbx",
+          "format": "fbx",
+          "fps": 30.0,
+          "line": 23,
+          "path": "assets/rover_anim.fbx",
+          "repeatMode": "cycle",
+          "source": "Rover.animation.sysml",
+          "statement": "roll",
+          "take": "Drive"
+        }
+      ],
+      "id": "RoverModel::Rover",
+      "mesh": {
+        "doc": "The chassis, the object `Chassis` of the rover's file.",
+        "file": "assets/rover.glb",
+        "format": "glb",
+        "line": 9,
+        "object": "Chassis",
+        "path": "assets/rover.glb",
+        "source": "Rover.shape.sysml",
+        "statement": "roverMesh"
+      },
+      "name": "Rover",
+      "plays": [
+        {
+          "clip": "idle",
+          "line": 41,
+          "on": "RoverModel::Rover::drive::parked",
+          "source": "Rover.animation.sysml",
+          "statement": "parkedPlaysIdle"
+        },
+        {
+          "blendSeconds": 0.3,
+          "clip": "roll",
+          "line": 44,
+          "on": "RoverModel::Rover::drive::driving",
+          "source": "Rover.animation.sysml",
+          "statement": "drivingPlaysRoll"
+        },
+        {
+          "clip": "reach",
+          "line": 48,
+          "on": "RoverModel::Rover::drive::sampling",
+          "phase": "onEntry",
+          "source": "Rover.animation.sysml",
+          "statement": "samplingPlaysReach"
+        }
+      ],
+      "rig": {
+        "armature": "RoverArmature",
+        "doc": "The skeleton is in the animation file.",
+        "file": "assets/rover_anim.fbx",
+        "format": "fbx",
+        "line": 10,
+        "path": "assets/rover_anim.fbx",
+        "rootBone": "chassis",
+        "source": "Rover.animation.sysml",
+        "statement": "roverRig"
+      }
+    }
+  ],
+  "format": "atlas-scene",
+  "notes": [],
+  "scenes": [
+    {
+      "holders": [
+        "RoverAnimation::RoverCinematic",
+        "RoverShape::RoverScene"
+      ],
+      "id": "RoverAnimation::RoverCinematic",
+      "name": "RoverCinematic",
+      "roots": [
+        {
+          "children": [
+            {
+              "appearance": {
+                "blue": 0.1,
+                "green": 0.1,
+                "line": 23,
+                "red": 0.1,
+                "roughness": 0.9,
+                "source": "Rover.shape.sysml",
+                "statement": "wheelPaint"
+              },
+              "children": [],
+              "clips": [],
+              "element": "RoverModel::Rover::frontLeft",
+              "mesh": {
+                "doc": "An OBJ file drawn in millimetres with Y up.",
+                "file": "assets/wheel.obj",
+                "format": "obj",
+                "forwardAxis": "zMinus",
+                "line": 15,
+                "path": "assets/wheel.obj",
+                "source": "Rover.shape.sysml",
+                "statement": "wheelMesh",
+                "unitScale": 0.001,
+                "upAxis": "yPlus"
+              },
+              "name": "frontLeft",
+              "path": "sys.frontLeft",
+              "placement": {
+                "about": "sys.frontLeft",
+                "line": 42,
+                "source": "Rover.shape.sysml",
+                "statement": "frontLeftAt",
+                "x": -0.4,
+                "y": -0.5,
+                "z": 0.15
+              },
+              "type": "RoverModel::Wheel"
+            },
+            {
+              "appearance": {
+                "blue": 0.1,
+                "green": 0.1,
+                "line": 23,
+                "red": 0.1,
+                "roughness": 0.9,
+                "source": "Rover.shape.sysml",
+                "statement": "wheelPaint"
+              },
+              "children": [],
+              "clips": [],
+              "element": "RoverModel::Rover::frontRight",
+              "mesh": {
+                "doc": "An OBJ file drawn in millimetres with Y up.",
+                "file": "assets/wheel.obj",
+                "format": "obj",
+                "forwardAxis": "zMinus",
+                "line": 15,
+                "path": "assets/wheel.obj",
+                "source": "Rover.shape.sysml",
+                "statement": "wheelMesh",
+                "unitScale": 0.001,
+                "upAxis": "yPlus"
+              },
+              "name": "frontRight",
+              "path": "sys.frontRight",
+              "placement": {
+                "about": "sys.frontRight",
+                "line": 47,
+                "source": "Rover.shape.sysml",
+                "statement": "frontRightAt",
+                "x": 0.4,
+                "y": -0.5,
+                "z": 0.15
+              },
+              "type": "RoverModel::Wheel"
+            },
+            {
+              "appearance": {
+                "blue": 0.1,
+                "green": 0.1,
+                "line": 23,
+                "red": 0.1,
+                "roughness": 0.9,
+                "source": "Rover.shape.sysml",
+                "statement": "wheelPaint"
+              },
+              "children": [],
+              "clips": [],
+              "element": "RoverModel::Rover::rearLeft",
+              "mesh": {
+                "doc": "An OBJ file drawn in millimetres with Y up.",
+                "file": "assets/wheel.obj",
+                "format": "obj",
+                "forwardAxis": "zMinus",
+                "line": 15,
+                "path": "assets/wheel.obj",
+                "source": "Rover.shape.sysml",
+                "statement": "wheelMesh",
+                "unitScale": 0.001,
+                "upAxis": "yPlus"
+              },
+              "name": "rearLeft",
+              "path": "sys.rearLeft",
+              "placement": {
+                "about": "sys.rearLeft",
+                "line": 52,
+                "source": "Rover.shape.sysml",
+                "statement": "rearLeftAt",
+                "x": -0.4,
+                "y": 0.5,
+                "z": 0.15
+              },
+              "type": "RoverModel::Wheel"
+            },
+            {
+              "appearance": {
+                "blue": 0.1,
+                "green": 0.1,
+                "line": 23,
+                "red": 0.1,
+                "roughness": 0.9,
+                "source": "Rover.shape.sysml",
+                "statement": "wheelPaint"
+              },
+              "children": [],
+              "clips": [],
+              "element": "RoverModel::Rover::rearRight",
+              "mesh": {
+                "doc": "An OBJ file drawn in millimetres with Y up.",
+                "file": "assets/wheel.obj",
+                "format": "obj",
+                "forwardAxis": "zMinus",
+                "line": 15,
+                "path": "assets/wheel.obj",
+                "source": "Rover.shape.sysml",
+                "statement": "wheelMesh",
+                "unitScale": 0.001,
+                "upAxis": "yPlus"
+              },
+              "name": "rearRight",
+              "path": "sys.rearRight",
+              "placement": {
+                "about": "sys.rearRight",
+                "line": 57,
+                "source": "Rover.shape.sysml",
+                "statement": "rearRightAt",
+                "x": 0.4,
+                "y": 0.5,
+                "z": 0.15
+              },
+              "type": "RoverModel::Wheel"
+            },
+            {
+              "bone": {
+                "about": "sys.arm",
+                "line": 57,
+                "name": "arm_base",
+                "source": "Rover.animation.sysml",
+                "statement": "armBone"
+              },
+              "children": [],
+              "clips": [
+                {
+                  "doc": "Frames 1 to 48 of the arm's take; the arm keeps the last pose.",
+                  "file": "assets/arm_anim.glb",
+                  "firstFrame": 1,
+                  "format": "glb",
+                  "lastFrame": 48,
+                  "line": 30,
+                  "path": "assets/arm_anim.glb",
+                  "repeatMode": "hold",
+                  "source": "Rover.animation.sysml",
+                  "statement": "reach",
+                  "take": "Reach"
+                }
+              ],
+              "element": "RoverModel::Rover::arm",
+              "name": "arm",
+              "path": "sys.arm",
+              "placement": {
+                "about": "sys.arm",
+                "doc": "On the deck, turned 30 degrees up.",
+                "line": 62,
+                "rotX": 30.0,
+                "source": "Rover.shape.sysml",
+                "statement": "armAt",
+                "y": -0.3,
+                "z": 0.45
+              },
+              "primitive": {
+                "kind": "box",
+                "line": 30,
+                "sizeX": 0.1,
+                "sizeY": 0.6,
+                "sizeZ": 0.1,
+                "source": "Rover.shape.sysml",
+                "statement": "armBlock"
+              },
+              "type": "RoverModel::Arm"
+            }
+          ],
+          "clips": [
+            {
+              "file": "assets/rover_anim.fbx",
+              "format": "fbx",
+              "line": 17,
+              "path": "assets/rover_anim.fbx",
+              "repeatMode": "cycle",
+              "source": "Rover.animation.sysml",
+              "statement": "idle",
+              "take": "Idle"
+            },
+            {
+              "file": "assets/rover_anim.fbx",
+              "format": "fbx",
+              "fps": 30.0,
+              "line": 23,
+              "path": "assets/rover_anim.fbx",
+              "repeatMode": "cycle",
+              "source": "Rover.animation.sysml",
+              "statement": "roll",
+              "take": "Drive"
+            }
+          ],
+          "element": "RoverAnimation::RoverCinematic::sys",
+          "mesh": {
+            "doc": "The chassis, the object `Chassis` of the rover's file.",
+            "file": "assets/rover.glb",
+            "format": "glb",
+            "line": 9,
+            "object": "Chassis",
+            "path": "assets/rover.glb",
+            "source": "Rover.shape.sysml",
+            "statement": "roverMesh"
+          },
+          "name": "sys",
+          "path": "sys",
+          "rig": {
+            "armature": "RoverArmature",
+            "doc": "The skeleton is in the animation file.",
+            "file": "assets/rover_anim.fbx",
+            "format": "fbx",
+            "line": 10,
+            "path": "assets/rover_anim.fbx",
+            "rootBone": "chassis",
+            "source": "Rover.animation.sysml",
+            "statement": "roverRig"
+          },
+          "type": "RoverModel::Rover"
+        }
+      ],
+      "sequences": [
+        {
+          "about": "sys",
+          "cues": [
+            {
+              "about": "sys",
+              "clip": "roll",
+              "line": 87,
+              "sequence": "reveal",
+              "source": "Rover.animation.sysml",
+              "statement": "driveIn"
+            },
+            {
+              "about": "sys.arm",
+              "blendSeconds": 0.5,
+              "clip": "reach",
+              "line": 91,
+              "sequence": "reveal",
+              "source": "Rover.animation.sysml",
+              "startSeconds": 5.0,
+              "statement": "takeSample"
+            }
+          ],
+          "doc": "Eight seconds: the rover drives in, then takes a sample.",
+          "fps": 24.0,
+          "lengthSeconds": 8.0,
+          "line": 61,
+          "shots": [
+            {
+              "about": "sys",
+              "eyeX": 6.0,
+              "eyeY": -8.0,
+              "eyeZ": 3.0,
+              "focalLengthMm": 35.0,
+              "index": 1,
+              "lengthSeconds": 5.0,
+              "line": 66,
+              "sequence": "reveal",
+              "source": "Rover.animation.sysml",
+              "statement": "wide"
+            },
+            {
+              "about": "sys",
+              "eyeX": 1.0,
+              "eyeY": -1.5,
+              "eyeZ": 0.8,
+              "focalLengthMm": 85.0,
+              "follows": true,
+              "index": 2,
+              "lengthSeconds": 3.0,
+              "line": 75,
+              "lookAt": "sys.arm",
+              "sequence": "reveal",
+              "source": "Rover.animation.sysml",
+              "startSeconds": 5.0,
+              "statement": "closeUp"
+            }
+          ],
+          "source": "Rover.animation.sysml",
+          "statement": "reveal"
+        }
+      ]
+    }
+  ],
+  "units": {
+    "angle": "deg",
+    "forward": "yMinus",
+    "length": "m",
+    "up": "zPlus"
+  },
+  "version": 1
+}

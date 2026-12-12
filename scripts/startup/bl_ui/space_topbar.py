@@ -388,6 +388,7 @@ class TOPBAR_MT_file_import(Menu):
             self.layout.operator("wm.fbx_import", text="FBX (.fbx)")
 
         self.layout.operator("node.sysml_import", text="SysML (.sysml)")
+        self.layout.operator("import_scene.sysml_scene", text="SysML Scene (scene.json)")
 
 
 class TOPBAR_MT_file_export(Menu):
