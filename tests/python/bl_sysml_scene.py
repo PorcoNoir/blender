@@ -82,7 +82,9 @@ def make_assets(folder):
 
     # The chassis, and an object the statement does not name.
     reset()
-    box("Chassis", (0.8, 1.2, 0.3))
+    chassis = box("Chassis", (0.8, 1.2, 0.3))
+    # A part of the chassis: a child of the named object comes with it.
+    box("Mast", (0.05, 0.05, 0.2), (0.0, 0.0, 0.25)).parent = chassis
     box("Antenna", (0.02, 0.02, 2.0), (0.0, 0.0, 1.0))
     bpy.ops.export_scene.gltf(filepath=os.path.join(folder, "rover.glb"), export_format='GLB')
 
@@ -90,6 +92,10 @@ def make_assets(folder):
     reset()
     arm = box("ArmSource", (0.1, 0.1, 0.1))
     key(arm, "Reach", ((1, 0.0), (60, 1.0)))
+    # A turn too: glTF keeps it as a quaternion.
+    for frame, angle in ((1, 0.0), (60, math.radians(80.0))):
+        arm.rotation_euler.x = angle
+        arm.keyframe_insert("rotation_euler", index=0, frame=frame)
     bpy.ops.export_scene.gltf(filepath=os.path.join(folder, "arm_anim.glb"), export_format='GLB',
                               export_animation_mode='ACTIONS')
 
@@ -154,7 +160,9 @@ class WithoutAssetsTest(unittest.TestCase):
             "sys", "sys.arm", "sys.frontLeft", "sys.frontRight", "sys.rearLeft", "sys.rearRight"])
         self.assertEqual(self.report.objects, 6)
         sys_obj = self.objects["sys"]
-        self.assertIsNone(sys_obj.parent)
+        # With its file, the rig's root bone carries the instance and the rig is at the top.
+        top = sys_obj.parent
+        self.assertTrue(top is None or (top.name == "sys.rig" and top.parent is None))
         wheel = self.objects["sys.frontLeft"]
         self.assertEqual(wheel.parent, sys_obj)
         for got, want in zip(wheel.location, (-0.4, -0.5, 0.15)):
@@ -250,7 +258,8 @@ class WithAssetsTest(unittest.TestCase):
 
     def test_only_the_named_object_of_a_file_is_the_mesh(self):
         chassis = self.objects["sys"]
-        for got, want in zip(chassis.dimensions, (0.8, 1.2, 0.3)):
+        # The mast is below `Chassis` in the file: it is part of the mesh. The antenna is not.
+        for got, want in zip(chassis.dimensions, (0.8, 1.2, 0.5)):
             self.assertAlmostEqual(got, want, places=4)
 
     def test_an_appearance_is_the_material_of_the_object(self):
@@ -263,7 +272,11 @@ class WithAssetsTest(unittest.TestCase):
     def test_the_rig_is_under_its_instance_and_the_arm_is_on_its_bone(self):
         rigs = [o for o in bpy.data.objects if o.get(sysml_scene.ROLE_KEY) == "rig"]
         self.assertEqual([r.name for r in rigs], ["sys.rig"])
-        self.assertEqual((rigs[0].type, rigs[0].parent), ('ARMATURE', self.objects["sys"]))
+        self.assertEqual((rigs[0].type, rigs[0].parent), ('ARMATURE', None))
+        sys_obj = self.objects["sys"]
+        self.assertEqual((sys_obj.parent, sys_obj.parent_type, sys_obj.parent_bone), (rigs[0], 'BONE', "chassis"))
+        # The take the file left on the armature does not play over the clips.
+        self.assertIsNone(rigs[0].animation_data.action)
         arm = self.objects["sys.arm"]
         self.assertEqual((arm.parent, arm.parent_type, arm.parent_bone), (rigs[0], 'BONE', "arm_base"))
         bpy.context.view_layer.update()
@@ -299,6 +312,26 @@ class WithAssetsTest(unittest.TestCase):
         for got, want in zip(at_rest, (0.0, -0.3, 0.45)):
             self.assertAlmostEqual(got, want, places=4)
         self.assertGreater((moved - at_rest).length, 0.5)
+        # The take turns the arm: its curves are quaternions, and the object reads them.
+        self.assertEqual(arm.rotation_mode, 'QUATERNION')
+        scene.frame_set(scene.frame_start + 120 + 47)
+        turned = arm.matrix_world.to_quaternion()
+        scene.frame_set(scene.frame_start)
+        self.assertGreater(turned.rotation_difference(arm.matrix_world.to_quaternion()).angle, math.radians(40.0))
+
+    def test_the_rig_moves_the_instance_and_its_parts(self):
+        # `roll` plays from the start: the root bone moves, and takes the chassis and a wheel with it.
+        scene = bpy.context.scene
+        chassis, wheel = self.objects["sys"], self.objects["sys.frontLeft"]
+        scene.frame_set(scene.frame_start)
+        rest = (chassis.matrix_world.translation.copy(), wheel.matrix_world.translation.copy())
+        for got, want in zip(rest[1], (-0.4, -0.5, 0.15)):
+            self.assertAlmostEqual(got, want, places=4)
+        scene.frame_set(scene.frame_start + 30)
+        moved = chassis.matrix_world.translation - rest[0]
+        self.assertGreater(moved.length, 0.02)
+        self.assertLess((wheel.matrix_world.translation - rest[1] - moved).length, 1e-4)
+        scene.frame_set(scene.frame_start)
 
     def test_z_a_state_plays_its_clip(self):
         # Last: it changes which clips play.

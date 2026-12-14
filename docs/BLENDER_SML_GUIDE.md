@@ -122,7 +122,9 @@ Scene**) and writes `__sysml__/scene.json`.
   empty and the import reports the file.
 - **Materials**: an `Appearance` is a Principled material in an object-level
   slot, so instances of one mesh can differ.
-- **Rigs and clips**: a `Rig` puts its armature under the instance; a `Bone`
+- **Rigs and clips**: a `Rig` brings its armature; with a `rootBone`, that bone carries the
+  instance (its mesh and its parts move with the rig), else the armature is
+  under the instance; a `Bone`
   parents an instance to a bone. Each `Clip` is an NLA track, muted until a cue
   or a state plays it.
 - **Sequences**: the frame rate and range, one camera per `Shot` bound to a
