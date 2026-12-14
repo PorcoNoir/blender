@@ -391,6 +391,13 @@ add_blender_test(
   --python ${CMAKE_CURRENT_LIST_DIR}/bl_sysml_scene.py
 )
 
+# World play — the moves of a world.json through sml-generator's Atlas program.
+# Skips at runtime when the program is unavailable (set SYSML_ATLAS).
+add_blender_test(
+  bl_sysml_play
+  --python ${CMAKE_CURRENT_LIST_DIR}/bl_sysml_play.py
+)
+
 # Animation Binding A — bundled Occurrences/Time standard library resolves (SCRUM-644).
 add_blender_test(
   bl_sysml_animation_lib

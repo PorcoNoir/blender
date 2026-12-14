@@ -1,0 +1,109 @@
+{
+  "counts": {
+    "instances": 6,
+    "machines": 1,
+    "states": 3,
+    "transitions": 3
+  },
+  "format": "atlas-world",
+  "instances": [
+    {
+      "element": "RoverAnimation::RoverCinematic::sys",
+      "machines": [
+        "RoverModel::Rover::drive"
+      ],
+      "parent": null,
+      "path": "sys",
+      "type": "RoverModel::Rover"
+    },
+    {
+      "element": "RoverModel::Rover::frontLeft",
+      "machines": [],
+      "parent": "sys",
+      "path": "sys.frontLeft",
+      "type": "RoverModel::Wheel"
+    },
+    {
+      "element": "RoverModel::Rover::frontRight",
+      "machines": [],
+      "parent": "sys",
+      "path": "sys.frontRight",
+      "type": "RoverModel::Wheel"
+    },
+    {
+      "element": "RoverModel::Rover::rearLeft",
+      "machines": [],
+      "parent": "sys",
+      "path": "sys.rearLeft",
+      "type": "RoverModel::Wheel"
+    },
+    {
+      "element": "RoverModel::Rover::rearRight",
+      "machines": [],
+      "parent": "sys",
+      "path": "sys.rearRight",
+      "type": "RoverModel::Wheel"
+    },
+    {
+      "element": "RoverModel::Rover::arm",
+      "machines": [],
+      "parent": "sys",
+      "path": "sys.arm",
+      "type": "RoverModel::Arm"
+    }
+  ],
+  "machines": {
+    "RoverModel::Rover::drive": {
+      "id": "RoverModel::Rover::drive",
+      "name": "drive",
+      "states": [
+        {
+          "id": "RoverModel::Rover::drive",
+          "initial": "RoverModel::Rover::drive::parked",
+          "name": "drive",
+          "parent": null
+        },
+        {
+          "id": "RoverModel::Rover::drive::driving",
+          "initial": null,
+          "name": "driving",
+          "parent": "RoverModel::Rover::drive"
+        },
+        {
+          "id": "RoverModel::Rover::drive::parked",
+          "initial": null,
+          "name": "parked",
+          "parent": "RoverModel::Rover::drive"
+        },
+        {
+          "id": "RoverModel::Rover::drive::sampling",
+          "initial": null,
+          "name": "sampling",
+          "parent": "RoverModel::Rover::drive"
+        }
+      ],
+      "transitions": [
+        {
+          "from": "RoverModel::Rover::drive::parked",
+          "name": "parkedToDriving",
+          "to": "RoverModel::Rover::drive::driving",
+          "trigger": ""
+        },
+        {
+          "from": "RoverModel::Rover::drive::driving",
+          "name": "drivingToSampling",
+          "to": "RoverModel::Rover::drive::sampling",
+          "trigger": ""
+        },
+        {
+          "from": "RoverModel::Rover::drive::sampling",
+          "name": "samplingToParked",
+          "to": "RoverModel::Rover::drive::parked",
+          "trigger": ""
+        }
+      ]
+    }
+  },
+  "notes": [],
+  "version": 1
+}
