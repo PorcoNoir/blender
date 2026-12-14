@@ -154,7 +154,11 @@ class _Assets:
             elif fmt == "ply":
                 bpy.ops.wm.ply_import(filepath=path, forward_axis='NEGATIVE_Y', up_axis='Z')
             elif fmt in {"gltf", "glb"}:
-                bpy.ops.import_scene.gltf(filepath=path)
+                try:
+                    # A bone shape is a mesh of the importer, not of the file.
+                    bpy.ops.import_scene.gltf(filepath=path, disable_bone_shape=True)
+                except TypeError:
+                    bpy.ops.import_scene.gltf(filepath=path)
             elif fmt == "fbx":
                 # The built-in importer first; the add-on where a build has no io_fbx.
                 if bpy.app.build_options.io_fbx:
@@ -202,7 +206,9 @@ class _Assets:
             sources = [o for o in brought["objects"] if o.type == 'MESH']
             wanted = statement.get("object")
             if wanted:
-                named = [o for o in sources if o.name == wanted or o.name.split(".")[0] == wanted]
+                heads = [o for o in brought["objects"] if o.name == wanted or o.name.split(".")[0] == wanted]
+                below = {c for o in heads for c in o.children_recursive}
+                named = [o for o in sources if o in heads or o in below]
                 if not named:
                     self.report.warn(
                         f"{statement.get('statement', '?')}: {statement.get('file')} has no object {wanted}")
@@ -400,6 +406,8 @@ class _Build:
         self.animated = {}
         # Instance path -> world matrix, as the placements give it.
         self.worlds = {}
+        # Instance path -> world matrix of its rig at rest.
+        self.rig_worlds = {}
         self.collection = None
 
     def tag(self, obj, role, path=""):
@@ -478,9 +486,32 @@ class _Build:
             return
         armature = source.copy()
         armature.name = f"{inst['path']}.rig"
+        # The take the file left active would play over every clip.
+        if armature.animation_data is not None:
+            armature.animation_data.action = None
         self.tag(armature, "rig", inst["path"])
-        armature.parent = obj
-        self.armatures[inst["path"]] = armature
+        path = inst["path"]
+        root = rig.get("rootBone")
+        if root and root in armature.data.bones and not inst.get("bone"):
+            # The root bone carries the instance: its mesh and its parts move with the rig.
+            from mathutils import Matrix
+            rest = armature.matrix_basis.copy()
+            armature.parent = obj.parent
+            armature.matrix_basis = obj.matrix_basis @ rest
+            self.rig_worlds[path] = self.worlds[path] @ rest
+            bone = armature.data.bones[root]
+            tail = self.rig_worlds[path] @ bone.matrix_local @ Matrix.Translation((0.0, bone.length, 0.0))
+            obj.parent = armature
+            obj.parent_type = 'BONE'
+            obj.parent_bone = root
+            obj.matrix_parent_inverse = tail.inverted() @ self.worlds[path]
+            obj.matrix_basis = Matrix.Identity(4)
+        else:
+            if root and root not in armature.data.bones:
+                self.report.warn(f"{rig.get('statement', '?')}: the rig has no bone {root}")
+            armature.parent = obj
+            self.rig_worlds[path] = self.worlds[path] @ armature.matrix_basis
+        self.armatures[path] = armature
 
     def armature_above(self, path):
         while path:
@@ -500,8 +531,7 @@ class _Build:
             from mathutils import Matrix
             # The matrices are worked out here: the new objects are not evaluated yet.
             bone = armature.data.bones[name]
-            rig_path = armature[PATH_KEY]
-            rig_world = self.worlds[rig_path] @ armature.matrix_basis
+            rig_world = self.rig_worlds[armature[PATH_KEY]]
             tail = rig_world @ bone.matrix_local @ Matrix.Translation((0.0, bone.length, 0.0))
             above = self.worlds[inst["path"].rpartition(".")[0]]
             obj.parent = armature
@@ -535,6 +565,8 @@ class _Build:
             target.animation_data_create()
             if target == self.objects[path]:
                 self.free_transform(path, target)
+        if target.type != 'ARMATURE':
+            self.rotation_mode(target, action)
         track = target.animation_data.nla_tracks.new()
         track.name = name
         first, last = action.frame_range
@@ -547,6 +579,16 @@ class _Build:
         track.mute = True
         self.animated.setdefault(path, {})[name] = (track, clip)
         self.report.clips += 1
+
+    @staticmethod
+    def rotation_mode(obj, action):
+        """The object turns the way the take is keyed: a glTF take has
+        quaternion curves, which an Euler object does not read."""
+        paths = _curve_paths(action)
+        if "rotation_quaternion" in paths and "rotation_euler" not in paths and obj.rotation_mode != 'QUATERNION':
+            turn = obj.rotation_euler.to_quaternion()
+            obj.rotation_mode = 'QUATERNION'
+            obj.rotation_quaternion = turn
 
     def free_transform(self, path, obj):
         """A clip moves the object itself: the placement goes into the parent
@@ -655,6 +697,18 @@ class _Build:
                    span=float(bpy.context.scene.frame_end - at))
         strip.blend_in = float(get("blendSeconds")) * fps
         track.mute = False
+
+
+def _curve_paths(action):
+    """The data paths an action keys, in its layers or, in an old file, in itself."""
+    paths = set()
+    for layer in getattr(action, "layers", []):
+        for strip in layer.strips:
+            for bag in getattr(strip, "channelbags", []):
+                paths.update(curve.data_path for curve in bag.fcurves)
+    if not paths:
+        paths.update(curve.data_path for curve in getattr(action, "fcurves", []))
+    return paths
 
 
 def _bind_node(obj, inst):
