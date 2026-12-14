@@ -30,6 +30,7 @@ _modules = [
     "sysml_geometry",
     "sysml_library",
     "sysml_scene",
+    "sysml_play",
     "properties_animviz",
     "properties_constraint",
     "properties_data_armature",

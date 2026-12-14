@@ -136,6 +136,35 @@ Scene**) and writes `__sysml__/scene.json`.
 Limits: a clip's own `fps` is not converted, `pingPong` plays as a cycle, and
 a clip's actions are found by the `take` name in the clip's file.
 
+## 9. Play — the model's state machines as a game
+
+A model with state machines can be played in the viewport. The parts are the
+pieces and a move is a transition of the model. Blender holds no rule: the
+Atlas program of sml-generator steps the world, and Blender draws each tick.
+
+1. In sml-generator: **Tools ▸ Model Atlas ▸ Export Scene** and **Export
+   World** (`__sysml__/scene.json`, `__sysml__/world.json`).
+2. In Blender: File ▸ Import ▸ **SysML Scene (scene.json)**.
+3. 3D viewport sidebar ▸ tab **SysML** ▸ **SysML Play** ▸ **Play World…**,
+   and choose `world.json`.
+
+The panel lists each part that has a state machine, its active states, and a
+button per move it can take now. A move runs one tick: for every state the
+tick enters, the clip a `PlayOn` statement ties to that state starts at the
+current frame, and the part's object gets its states as the `sysml_state`
+property. Play the timeline to see the clips. The points count the states
+entered and the transitions taken; **Reset** starts again.
+
+The program is `atlas` (`atlas.exe`), from the Model Atlas plugin's folder.
+Blender looks for it at the path given to the operator, in the `SYSML_ATLAS`
+environment variable, beside the Blender executable, and on `PATH`.
+
+From Python: `bl_ui.sysml_play.start(world, atlas)` returns the session;
+`session.moves()` lists the moves, `session.move(name, path)` takes one.
+
+Limits: the world has no guard and no effect, so a guarded transition is
+taken whenever its move comes; a clip's `phase` is not used.
+
 ## Tutorials
 
 Generate the tutorial `.blend`s:
