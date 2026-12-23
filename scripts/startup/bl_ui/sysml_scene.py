@@ -17,16 +17,28 @@ For every instance of a scene it makes one object:
 * its transform is the ``placement`` (metres, degrees, XYZ Euler), relative to
   the instance above it, which is its parent;
 * its material is the ``appearance``;
-* a ``rig`` brings an armature under the object, a ``bone`` parents the object
-  to a bone of the nearest armature above it;
-* each ``clip`` is an NLA track (muted until something plays it). A clip of an
-  instance with no rig moves the object itself, so its placement is kept in
-  the parent inverse and the clip plays from there.
+* a ``rig`` brings a copy of its armature for the object. When that armature
+  deforms the ``mesh`` objects of the same file (a skinned character), the
+  object is their skin: the mesh keeps its vertex groups and shape keys, the
+  armature goes under the object with the mesh's axis and unit correction and
+  in its rest pose, and an Armature modifier deforms the mesh with it. The
+  object keeps its placement and is on no bone, so nothing moves it twice;
+  each instance has its own mesh and shape keys, so that two play different
+  clips. Otherwise the ``rootBone`` carries the object, or the armature goes
+  under it. A ``bone`` parents the object to a bone of the nearest armature
+  above it;
+* each ``clip`` is an NLA track (muted until something plays it), playing the
+  slot of the take the file used for the armature. On a skin, the take also
+  gets a track of the same name on the shape keys, with the take's slot for
+  them, switched on and off with the rig's. A clip of an instance with no rig
+  moves the object itself, so its placement is kept in the parent inverse and
+  the clip plays from there.
 
 A ``sequence`` sets the frame range, makes a camera per shot (bound to a
 timeline marker) and unmutes a strip per cue. The ``plays`` of the definitions
 (state -> clip) are stored on the collection; `play` switches the clips of a
-state on, which is the hook a simulation drives.
+state on, for every instance that has the state or for the one at a path,
+which is the hook a simulation drives.
 
 Building again replaces the objects of the same scene: the file is the source
 of truth. Nothing here raises for a missing asset — the object gets a stand-in
@@ -124,6 +136,8 @@ class _Assets:
         self.base = base
         self.files = {}
         self.meshes = {}
+        # The skinned meshes: each instance gets a copy of one of these.
+        self.skins = {}
 
     def bring(self, statement):
         """Import the statement's file. Returns the new objects and actions,
@@ -191,35 +205,118 @@ class _Assets:
             "actions": [a for a in bpy.data.actions if a not in before_actions],
         }
 
+    @staticmethod
+    def _key(statement):
+        return (statement.get("path"), statement.get("object"),
+                _get(statement, MESH_DEFAULTS, "unitScale"),
+                _get(statement, MESH_DEFAULTS, "upAxis"),
+                _get(statement, MESH_DEFAULTS, "forwardAxis"))
+
+    def _sources(self, statement):
+        """The mesh objects of the statement's file it names (all of them
+        when it names none), or None when the file is not there."""
+        brought = self.bring(statement)
+        if brought is None:
+            return None
+        sources = [o for o in brought["objects"] if o.type == 'MESH']
+        wanted = statement.get("object")
+        if wanted:
+            heads = [o for o in brought["objects"] if o.name == wanted or o.name.split(".")[0] == wanted]
+            below = {c for o in heads for c in o.children_recursive}
+            named = [o for o in sources if o in heads or o in below]
+            if not named:
+                self.report.warn(
+                    f"{statement.get('statement', '?')}: {statement.get('file')} has no object {wanted}")
+            sources = named
+        elif not sources:
+            self.report.warn(f"{statement.get('statement', '?')}: {statement.get('file')} has no mesh")
+        return sources
+
     def mesh(self, statement):
         """The mesh data of a `Mesh` statement, in metres with Z up and -Y
         forward, or None. One data-block per file, object and correction."""
-        key = (statement.get("path"), statement.get("object"),
-               _get(statement, MESH_DEFAULTS, "unitScale"),
-               _get(statement, MESH_DEFAULTS, "upAxis"),
-               _get(statement, MESH_DEFAULTS, "forwardAxis"))
+        key = self._key(statement)
         if key in self.meshes:
             return self.meshes[key]
         data = None
-        brought = self.bring(statement)
-        if brought is not None:
-            sources = [o for o in brought["objects"] if o.type == 'MESH']
-            wanted = statement.get("object")
-            if wanted:
-                heads = [o for o in brought["objects"] if o.name == wanted or o.name.split(".")[0] == wanted]
-                below = {c for o in heads for c in o.children_recursive}
-                named = [o for o in sources if o in heads or o in below]
-                if not named:
-                    self.report.warn(
-                        f"{statement.get('statement', '?')}: {statement.get('file')} has no object {wanted}")
-                sources = named
-            if sources:
-                data = self._joined(sources)
-                data.transform(_correction(statement))
-                data.update()
-            elif not wanted:
-                self.report.warn(f"{statement.get('statement', '?')}: {statement.get('file')} has no mesh")
+        sources = self._sources(statement)
+        if sources:
+            data = self._joined(sources)
+            data.transform(_correction(statement))
+            data.update()
         self.meshes[key] = data
+        return data
+
+    def skin(self, statement, armature):
+        """A new mesh data-block of a `Mesh` statement whose objects the
+        `armature` of the file deforms, with their vertex groups and shape
+        keys, in the frame `mesh` gives; the slots of the file's actions that
+        animate its shape keys (action name -> slot identifier); and the
+        Armature modifier of the file, whose settings the skin takes.
+        One data-block per call: each instance animates its own shape keys.
+        None when no object of the statement is deformed by `armature`."""
+        key = self._key(statement) + (armature.name,)
+        if key not in self.skins:
+            self.skins[key] = None
+            sources = self._sources(statement) or []
+            skinned = [o for o in sources if _deformed_by(o, armature)]
+            if skinned:
+                base = self._skinned(statement, sources)
+                base.transform(_correction(statement), shape_keys=True)
+                base.update()
+                slots = {}
+                for obj in sources:
+                    shape_keys = obj.data.shape_keys
+                    if shape_keys is not None and shape_keys.animation_data is not None:
+                        slots = _used_slots(shape_keys.animation_data)
+                        break
+                if base.shape_keys is not None:
+                    # The takes the file left on its shape keys play through the clips only.
+                    base.shape_keys.animation_data_clear()
+                modifier = next((m for o in skinned for m in o.modifiers
+                                 if m.type == 'ARMATURE' and m.object == armature), None)
+                self.skins[key] = (base, slots, modifier)
+        if self.skins[key] is None:
+            return None
+        base, slots, modifier = self.skins[key]
+        return base.copy(), slots, modifier
+
+    def _skinned(self, statement, sources):
+        """One mesh of the sources in the frame of their file, which keeps
+        what deforms it: vertex groups (by name) and shape keys."""
+        parts = []
+        for obj in sources:
+            part = obj.data.copy()
+            part.transform(obj.matrix_world, shape_keys=True)
+            if part.shape_keys is not None:
+                part.shape_keys.animation_data_clear()
+            parts.append(part)
+        if len(parts) == 1:
+            return parts[0]
+        # Several objects: the join merges their vertex groups and shape keys by name.
+        scene = bpy.context.scene
+        objects = []
+        for part in parts:
+            obj = bpy.data.objects.new(part.name, part)
+            scene.collection.objects.link(obj)
+            objects.append(obj)
+        try:
+            with bpy.context.temp_override(active_object=objects[0], object=objects[0],
+                                           selected_objects=objects, selected_editable_objects=objects):
+                bpy.ops.object.join()
+        except RuntimeError as e:
+            self.report.warn(f"{statement.get('statement', '?')}: only {sources[0].name} of "
+                             f"{statement.get('file')} is the skin, the others could not be joined: {e}")
+        data = objects[0].data
+        for obj in objects:
+            try:
+                bpy.data.objects.remove(obj)
+            except ReferenceError:
+                # Joined into the first: the join removed it.
+                pass
+        for part in parts[1:]:
+            if part.users == 0:
+                bpy.data.meshes.remove(part)
         return data
 
     @staticmethod
@@ -255,6 +352,46 @@ class _Assets:
                         bpy.data.objects.remove(obj)
                 except ReferenceError:
                     pass
+        for skin in self.skins.values():
+            if skin is not None and skin[0].users == 0:
+                bpy.data.meshes.remove(skin[0])
+
+
+def _same_name(name, wanted):
+    """`name` is `wanted`, or `wanted` with the number Blender adds to a name taken."""
+    head, dot, tail = name.rpartition(".")
+    return name == wanted or (bool(dot) and head == wanted and tail.isdigit())
+
+
+def _deformed_by(obj, armature):
+    """The mesh object `obj` of a file is skinned to `armature` of the same file."""
+    if obj.parent == armature and obj.parent_type == 'ARMATURE':
+        return True
+    return any(m.type == 'ARMATURE' and m.object == armature for m in obj.modifiers)
+
+
+def _used_slots(animation_data):
+    """Action name -> identifier of the slot `animation_data` plays it with,
+    from its action and its NLA strips: the slots a file's importer chose."""
+    slots = {}
+    for track in animation_data.nla_tracks:
+        for strip in track.strips:
+            if strip.action is not None and getattr(strip, "action_slot", None) is not None:
+                slots.setdefault(strip.action.name, strip.action_slot.identifier)
+    action = animation_data.action
+    if action is not None and getattr(animation_data, "action_slot", None) is not None:
+        slots.setdefault(action.name, animation_data.action_slot.identifier)
+    return slots
+
+
+def _slot(action, id_type, used):
+    """The slot of `action` for an ID of `id_type` ('OBJECT', 'KEY'): the
+    one the file used (`used`, from `_used_slots`), else the only one of the type."""
+    slots = [s for s in getattr(action, "slots", []) if s.target_id_type == id_type]
+    found = next((s for s in slots if s.identifier == used.get(action.name)), None)
+    if found is None and len(slots) == 1:
+        found = slots[0]
+    return found
 
 
 def _correction(statement):
@@ -408,6 +545,10 @@ class _Build:
         self.worlds = {}
         # Instance path -> world matrix of its rig at rest.
         self.rig_worlds = {}
+        # Instance path -> the slots the file used for its rig's takes (action name -> identifier).
+        self.slots = {}
+        # Instance path -> (shape keys of its skinned mesh, the slots the file used for them).
+        self.shape_keys = {}
         self.collection = None
 
     def tag(self, obj, role, path=""):
@@ -433,7 +574,15 @@ class _Build:
     def instance(self, inst, parent):
         path = inst["path"]
         data = None
-        if inst.get("mesh"):
+        skin = None
+        if inst.get("mesh") and inst.get("rig"):
+            # The rig's armature deforms the mesh of the same file: the instance is skinned.
+            source = self.rig_source(inst["rig"])
+            if source is not None:
+                skin = self.assets.skin(inst["mesh"], source)
+            if skin is not None:
+                data = skin[0]
+        if inst.get("mesh") and skin is None:
             data = self.assets.mesh(inst["mesh"])
         if data is None and inst.get("primitive"):
             data = _primitive(inst["primitive"], inst["name"])
@@ -463,7 +612,7 @@ class _Build:
         self.objects[path] = obj
         self.report.objects += 1
         if inst.get("rig"):
-            self.rig(inst, obj)
+            self.rig(inst, obj, skin)
         if inst.get("bone"):
             self.bone(inst, obj)
         for clip in inst.get("clips", []):
@@ -471,18 +620,28 @@ class _Build:
         for child in inst.get("children", []):
             self.instance(child, obj)
 
-    def rig(self, inst, obj):
-        rig = inst["rig"]
+    def rig_source(self, rig):
+        """The armature a `Rig` statement names in its file, or None."""
         if not rig.get("file"):
-            return
+            return None
         brought = self.assets.bring(rig)
         if brought is None:
-            return
+            return None
         armatures = [o for o in brought["objects"] if o.type == 'ARMATURE']
         wanted = rig.get("armature")
-        source = next((o for o in armatures if not wanted or o.name == wanted), None)
+        # A second file with an armature of the same name brings it with a number.
+        source = next((o for o in armatures if not wanted or _same_name(o.name, wanted)), None)
         if source is None:
             self.report.warn(f"{rig.get('statement', '?')}: {rig.get('file')} has no armature {wanted or ''}".rstrip())
+        return source
+
+    def rig(self, inst, obj, skin=None):
+        """The armature of the instance. With `skin` (from `_Assets.skin`)
+        the object is its skin: the armature goes under the object, in the
+        frame of the mesh, and deforms it through an Armature modifier."""
+        rig = inst["rig"]
+        source = self.rig_source(rig)
+        if source is None:
             return
         armature = source.copy()
         armature.name = f"{inst['path']}.rig"
@@ -491,8 +650,11 @@ class _Build:
             armature.animation_data.action = None
         self.tag(armature, "rig", inst["path"])
         path = inst["path"]
+        self.slots[path] = _used_slots(source.animation_data) if source.animation_data else {}
         root = rig.get("rootBone")
-        if root and root in armature.data.bones and not inst.get("bone"):
+        if skin is not None:
+            self.skinned(inst, obj, armature, source, skin)
+        elif root and root in armature.data.bones and not inst.get("bone"):
             # The root bone carries the instance: its mesh and its parts move with the rig.
             from mathutils import Matrix
             rest = armature.matrix_basis.copy()
@@ -512,6 +674,38 @@ class _Build:
             armature.parent = obj
             self.rig_worlds[path] = self.worlds[path] @ armature.matrix_basis
         self.armatures[path] = armature
+
+    def skinned(self, inst, obj, armature, source, skin):
+        """Skin the object to its armature. The mesh is in the frame of the
+        file corrected (`_correction`); the armature goes under the object
+        with the same correction, so that the two stay as the file has them.
+        The object keeps its placement and its parent: it is moved by the
+        armature only through the modifier, never by a bone as well, and
+        what moves the object takes its skeleton with it. A root bone that
+        moves deforms the skin through its weights."""
+        path = inst["path"]
+        rest = source.matrix_world.copy()
+        armature.parent = obj
+        armature.matrix_parent_inverse.identity()
+        armature.matrix_basis = _correction(inst["mesh"]) @ rest
+        self.rig_worlds[path] = self.worlds[path] @ armature.matrix_basis
+        # The pose the file was left in is not the rest of the instance.
+        for bone in armature.pose.bones:
+            bone.location = (0.0, 0.0, 0.0)
+            bone.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
+            bone.rotation_euler = (0.0, 0.0, 0.0)
+            bone.rotation_axis_angle = (0.0, 0.0, 1.0, 0.0)
+            bone.scale = (1.0, 1.0, 1.0)
+        _data, key_slots, template = skin
+        modifier = obj.modifiers.new("Armature", 'ARMATURE')
+        modifier.object = armature
+        if template is not None:
+            for name in ("use_vertex_groups", "use_bone_envelopes", "use_deform_preserve_volume",
+                         "use_multi_modifier"):
+                setattr(modifier, name, getattr(template, name))
+        shape_keys = obj.data.shape_keys
+        if shape_keys is not None:
+            self.shape_keys[path] = (shape_keys, key_slots)
 
     def armature_above(self, path):
         while path:
@@ -550,7 +744,7 @@ class _Build:
         brought = self.assets.bring(clip) if clip.get("file") else None
         actions = (brought or {}).get("actions", [])
         if take:
-            found = next((a for a in actions if a.name == take or a.name.split("|")[-1] == take), None)
+            found = next((a for a in actions if _same_name(a.name, take) or a.name.split("|")[-1] == take), None)
             return found or bpy.data.actions.get(take)
         return actions[0] if actions else None
 
@@ -567,18 +761,38 @@ class _Build:
                 self.free_transform(path, target)
         if target.type != 'ARMATURE':
             self.rotation_mode(target, action)
-        track = target.animation_data.nla_tracks.new()
+        used = self.slots.get(path, {}) if target != self.objects[path] else {}
+        tracks = [self.track(target.animation_data, name, action, clip, 'OBJECT', used)]
+        if path in self.shape_keys:
+            # The same take shapes the skin: a track of its shape keys, switched with the rig's.
+            shape_keys, used = self.shape_keys[path]
+            slot = _slot(action, 'KEY', used)
+            if slot is not None:
+                if shape_keys.animation_data is None:
+                    shape_keys.animation_data_create()
+                tracks.append(self.track(shape_keys.animation_data, name, action, clip, 'KEY', used, slot))
+        self.animated.setdefault(path, {})[name] = (tracks, clip)
+        self.report.clips += 1
+
+    def track(self, animation_data, name, action, clip, id_type, used, slot=None):
+        """A muted NLA track `name` of `animation_data` with one strip of the clip."""
+        track = animation_data.nla_tracks.new()
         track.name = name
         first, last = action.frame_range
         start = float(clip.get("firstFrame", first))
         end = float(clip.get("lastFrame", last))
         strip = track.strips.new(name, int(bpy.context.scene.frame_start), action)
+        if slot is None and getattr(strip, "action_slot", False) is None:
+            # A take with a slot per animated data-block (glTF: the armature and each
+            # mesh's shape keys) gets none of them by itself: the one the file used.
+            slot = _slot(action, id_type, used)
+        if slot is not None:
+            strip.action_slot = slot
         strip.action_frame_start = start
         strip.action_frame_end = max(end, start + 1.0)
         self.shape(strip, clip, float(_get(clip, CLIP_DEFAULTS, "speed")))
         track.mute = True
-        self.animated.setdefault(path, {})[name] = (track, clip)
-        self.report.clips += 1
+        return track
 
     @staticmethod
     def rotation_mode(obj, action):
@@ -630,7 +844,7 @@ class _Build:
                     self.report.warn(f"{play.get('statement', '?')}: no clip {clip} at or below {path}")
                     continue
                 out.setdefault(play["on"], []).append(
-                    {"path": owner, "clip": clip, "phase": play.get("phase", "during"),
+                    {"path": owner, "instance": path, "clip": clip, "phase": play.get("phase", "during"),
                      "blendSeconds": play.get("blendSeconds", 0.0)})
         return out
 
@@ -689,14 +903,15 @@ class _Build:
         if owner is None:
             self.report.warn(f"{cue.get('statement', '?')}: no clip {clip_name} at or below {path}")
             return
-        track, clip = self.animated[owner][clip_name]
-        strip = track.strips[0]
+        tracks, clip = self.animated[owner][clip_name]
         at = frame(get("startSeconds"))
-        strip.frame_start = at
-        self.shape(strip, clip, float(_get(clip, CLIP_DEFAULTS, "speed")) * float(get("speed")),
-                   span=float(bpy.context.scene.frame_end - at))
-        strip.blend_in = float(get("blendSeconds")) * fps
-        track.mute = False
+        for track in tracks:
+            strip = track.strips[0]
+            strip.frame_start = at
+            self.shape(strip, clip, float(_get(clip, CLIP_DEFAULTS, "speed")) * float(get("speed")),
+                       span=float(bpy.context.scene.frame_end - at))
+            strip.blend_in = float(get("blendSeconds")) * fps
+            track.mute = False
 
 
 def _curve_paths(action):
@@ -740,34 +955,55 @@ def build(doc, index=None):
     return report
 
 
-def play(scene_id, state):
+def play(scene_id, state, path=""):
     """Switch on the clips that play on `state` (an element id, the `on` of a
     `PlayOn`) and switch off every other clip of the instances they are on.
-    Returns the (path, clip) pairs switched on."""
+    With `path`, only for the instance at that path: the instances of one
+    type have the same states, and each is in its own. Returns the
+    (path, clip) pairs switched on."""
     collection = scene_collection(scene_id)
     if collection is None:
         return []
     plays = json.loads(collection.get(PLAYS_KEY, "{}")).get(state, [])
     on = []
     targets = {}
+    # Instance path -> the shape keys of its skin, which a clip of its rig shapes too.
+    skins = {}
     for obj in bpy.data.objects:
-        if obj.get(SCENE_KEY) == scene_id and obj.get(ROLE_KEY) in {"instance", "rig"} and obj.animation_data:
+        if obj.get(SCENE_KEY) != scene_id or obj.get(ROLE_KEY) not in {"instance", "rig"}:
+            continue
+        if obj.animation_data:
             # A rig stands for its instance.
             if obj.get(ROLE_KEY) == "rig" or obj[PATH_KEY] not in targets:
                 targets[obj[PATH_KEY]] = obj
+        shape_keys = obj.data.shape_keys if obj.type == 'MESH' else None
+        if obj.get(ROLE_KEY) == "instance" and shape_keys is not None and shape_keys.animation_data:
+            skins[obj[PATH_KEY]] = shape_keys
     for entry in plays:
+        if path and entry.get("instance", entry["path"]) != path:
+            continue
         target = targets.get(entry["path"])
         if target is None:
             continue
-        for track in target.animation_data.nla_tracks:
-            track.mute = track.name != entry["clip"]
-            if not track.mute:
-                # The clip starts now.
-                strip = track.strips[0]
-                length = strip.frame_end - strip.frame_start
-                strip.frame_end = bpy.context.scene.frame_current + length
-                strip.frame_start = bpy.context.scene.frame_current
-                on.append((entry["path"], entry["clip"]))
+        holders = [target] + ([skins[entry["path"]]] if entry["path"] in skins else [])
+        started = False
+        for holder in holders:
+            for track in holder.animation_data.nla_tracks:
+                track.mute = track.name != entry["clip"]
+                if not track.mute:
+                    # The clip starts now.
+                    strip = track.strips[0]
+                    length = strip.frame_end - strip.frame_start
+                    strip.frame_end = bpy.context.scene.frame_current + length
+                    strip.frame_start = bpy.context.scene.frame_current
+                    # The dependency graph wires only the tracks that are on, and switching
+                    # one does not rebuild it: setting the strip's slot again does.
+                    if getattr(strip, "action_slot", None) is not None:
+                        strip.action_slot = strip.action_slot
+                    if holder == target:
+                        started = True
+        if started:
+            on.append((entry["path"], entry["clip"]))
     return on
 
 

@@ -17,8 +17,10 @@ of the program, and what comes back is drawn.
   instance that has a machine, its active states, and one button per move it
   can take now. A move is a transition of the model.
 * A move runs one tick. For every state the tick enters, the clips a
-  ``PlayOn`` ties to that state start (`sysml_scene.play`), and the object of
-  the instance gets its active states as the ``sysml_state`` property.
+  ``PlayOn`` ties to that state start on the instance that entered it
+  (`sysml_scene.play`): two instances of one type are each in their own
+  state. The object of the instance gets its active states as the
+  ``sysml_state`` property.
 * The points are the program's: the states entered and transitions taken.
 
 The program is found from the operator's ``atlas`` path, the ``SYSML_ATLAS``
@@ -163,15 +165,16 @@ class Session:
         return ""
 
     def _active(self):
-        return [state for i in self.state["instances"] for m in i["machines"] for state in m["active"]]
+        return [(i["path"], state) for i in self.state["instances"] for m in i["machines"] for state in m["active"]]
 
     def _show(self, entered):
-        """The clips of the states entered start; each object says its states."""
+        """The clips of the states entered, (instance path, state) pairs,
+        start on the instance that entered them; each object says its states."""
         played = []
         if sysml_scene is None or not self.scene_id:
             return played
-        for state in entered:
-            played += sysml_scene.play(self.scene_id, state)
+        for path, state in entered:
+            played += sysml_scene.play(self.scene_id, state, path)
         objects = sysml_scene.scene_objects(self.scene_id)
         for instance in self.state["instances"]:
             obj = objects.get(instance["path"])
@@ -193,7 +196,7 @@ class Session:
         """One tick with one move. Returns the tick's result, with the clips it started as `played`."""
         result = self.client.step([{"path": path, "name": name}])
         self.state = self.client.state()
-        entered = [state for change in result["changes"] for state in change["entered"]]
+        entered = [(change.get("path", ""), state) for change in result["changes"] for state in change["entered"]]
         result["played"] = self._show(entered)
         self.last = result
         return result

@@ -346,6 +346,209 @@ class WithAssetsTest(unittest.TestCase):
         self.assertEqual(sysml_scene.play(SCENE, "RoverModel::Rover::drive::nowhere"), [])
 
 
+
+def make_skinned(path):
+    """A column skinned to two bones, with a shape key `Bulge`, and two takes
+    that each move the bones and the shape key: `Bend` turns the upper bone,
+    `Bulge` swells the column. glTF keeps a take as one action with a slot for
+    the armature and one for the shape keys, as the cats of sysml-assets have."""
+    import bmesh
+    from mathutils import Matrix
+    reset()
+    data = bpy.data.armatures.new("ColumnArmature")
+    rig = bpy.data.objects.new("ColumnArmature", data)
+    bpy.context.scene.collection.objects.link(rig)
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.mode_set(mode='EDIT')
+    lower = data.edit_bones.new("lower")
+    lower.head, lower.tail = (0.0, 0.0, 0.0), (0.0, 0.0, 0.5)
+    upper = data.edit_bones.new("upper")
+    upper.head, upper.tail = (0.0, 0.0, 0.5), (0.0, 0.0, 1.0)
+    upper.parent = lower
+    bpy.ops.object.mode_set(mode='OBJECT')
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    bmesh.ops.transform(bm, verts=bm.verts,
+                        matrix=Matrix.Translation((0.0, 0.0, 0.5)) @ Matrix.Diagonal((0.2, 0.2, 1.0, 1.0)))
+    bmesh.ops.subdivide_edges(bm, edges=[e for e in bm.edges if abs(e.verts[0].co.z - e.verts[1].co.z) > 0.5],
+                              cuts=3)
+    mesh = bpy.data.meshes.new("Column")
+    bm.to_mesh(mesh)
+    bm.free()
+    column = bpy.data.objects.new("Column", mesh)
+    bpy.context.scene.collection.objects.link(column)
+    column.parent = rig
+    for name in ("lower", "upper"):
+        column.vertex_groups.new(name=name)
+    for v in mesh.vertices:
+        w = min(1.0, max(0.0, (v.co.z - 0.25) / 0.5))
+        column.vertex_groups["lower"].add([v.index], 1.0 - w, 'REPLACE')
+        column.vertex_groups["upper"].add([v.index], w, 'REPLACE')
+    column.modifiers.new("Armature", 'ARMATURE').object = rig
+    column.shape_key_add(name="Basis")
+    bulge = column.shape_key_add(name="Bulge")
+    for i, v in enumerate(mesh.vertices):
+        bulge.data[i].co = (v.co.x * 2.0, v.co.y * 2.0, v.co.z)
+    rig.animation_data_create()
+    mesh.shape_keys.animation_data_create()
+    for name, angle, value in (("Bend", 60.0, 0.0), ("Bulge", 0.0, 1.0)):
+        action = bpy.data.actions.new(name)
+        action.use_fake_user = True
+        rig.animation_data.action = action
+        mesh.shape_keys.animation_data.action = action
+        pose = rig.pose.bones["upper"]
+        pose.rotation_mode = 'XYZ'
+        for frame, k in ((1, 0.0), (13, 1.0), (25, 0.0)):
+            pose.rotation_euler.x = math.radians(angle) * k
+            pose.keyframe_insert("rotation_euler", index=0, frame=frame)
+            mesh.shape_keys.key_blocks["Bulge"].value = value * k
+            mesh.shape_keys.key_blocks["Bulge"].keyframe_insert("value", frame=frame)
+        for holder in (rig, mesh.shape_keys):
+            track = holder.animation_data.nla_tracks.new()
+            track.name = name
+            track.strips.new(name, 1, action)
+    rig.animation_data.action = None
+    mesh.shape_keys.animation_data.action = None
+    bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', export_animation_mode='ACTIONS')
+
+
+SKINNED_SCENE = "Demo::Yard"
+
+
+def skinned_scene():
+    """A scene file with two skinned columns `a` and `b` and the static mesh
+    `c` of the same file in the place of `a`. A cue plays `bulge` on `b`."""
+    glb = "assets/column.glb"
+    mesh = {"statement": "columnMesh", "file": glb, "format": "glb", "object": "Column"}
+
+    def column(path, x, turn, rigged=True):
+        inst = {"path": path, "name": path, "type": "Demo::Column" if rigged else "Demo::Post",
+                "placement": {"statement": path + "At", "x": x, "z": 0.25, "rotZ": turn},
+                "mesh": mesh, "children": []}
+        if rigged:
+            inst["rig"] = {"statement": "columnRig", "file": glb, "format": "glb",
+                           "armature": "ColumnArmature", "rootBone": "lower"}
+            inst["clips"] = [{"statement": take.lower(), "file": glb, "format": "glb", "take": take,
+                              "repeatMode": "cycle"} for take in ("Bend", "Bulge")]
+        return inst
+
+    return {
+        "format": "atlas-scene", "version": 1, "notes": [],
+        "definitions": [{"id": "Demo::Column", "name": "Column", "clips": [], "plays": [
+            {"statement": "bendingPlaysBend", "on": "Demo::Column::s::bending", "clip": "bend"},
+            {"statement": "bulgingPlaysBulge", "on": "Demo::Column::s::bulging", "clip": "bulge"}]}],
+        "scenes": [{"id": SKINNED_SCENE, "name": "Yard",
+                    "roots": [column("a", 1.0, 90.0), column("b", -1.0, 0.0), column("c", 1.0, 90.0, rigged=False)],
+                    "sequences": [{"statement": "show", "fps": 24, "lengthSeconds": 4, "shots": [],
+                                   "cues": [{"statement": "swell", "about": "b", "clip": "bulge"}]}]}],
+    }
+
+
+class SkinnedTest(unittest.TestCase):
+    """A rig and a mesh of the same file: the instance is the skin of its armature."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="sysml_skin_")
+        os.makedirs(os.path.join(cls.tmp, "assets"))
+        make_skinned(os.path.join(cls.tmp, "assets", "column.glb"))
+        cls.scene_file = os.path.join(cls.tmp, "scene.json")
+        with open(cls.scene_file, "w") as f:
+            json.dump(skinned_scene(), f)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def setUp(self):
+        reset()
+        self.report = sysml_scene.build(sysml_scene.load(self.scene_file))
+        self.objects = sysml_scene.scene_objects(SKINNED_SCENE)
+        bpy.context.scene.frame_set(1)
+
+    def evaluated(self, obj, world=True):
+        depsgraph = bpy.context.evaluated_depsgraph_get()
+        evaluated = obj.evaluated_get(depsgraph)
+        mesh = evaluated.to_mesh()
+        matrix = evaluated.matrix_world.copy() if world else __import__("mathutils").Matrix.Identity(4)
+        points = [matrix @ v.co for v in mesh.vertices]
+        evaluated.to_mesh_clear()
+        return points
+
+    def bulge(self, obj):
+        depsgraph = bpy.context.evaluated_depsgraph_get()
+        return obj.data.shape_keys.evaluated_get(depsgraph).key_blocks["Bulge"].value
+
+    def test_the_build_has_no_warning(self):
+        self.assertEqual(self.report.warnings, [])
+        self.assertEqual((self.report.objects, self.report.clips), (3, 4))
+
+    def test_the_mesh_keeps_its_groups_and_shape_keys_and_its_armature_deforms_it(self):
+        a, rig = self.objects["a"], bpy.data.objects["a.rig"]
+        self.assertEqual(sorted(g.name for g in a.vertex_groups), ["lower", "upper"])
+        self.assertEqual([k.name for k in a.data.shape_keys.key_blocks], ["Basis", "Bulge"])
+        self.assertEqual([(m.type, m.object) for m in a.modifiers], [('ARMATURE', rig)])
+        # The armature is under its skin, and the skin is on no bone: nothing moves it twice.
+        self.assertEqual((rig.parent, a.parent, a.parent_type), (a, None, 'OBJECT'))
+        # The static mesh of the same file has none of it.
+        c = self.objects["c"]
+        self.assertEqual((len(c.vertex_groups), c.data.shape_keys, len(c.modifiers)), (0, None, 0))
+
+    def test_each_instance_has_its_own_skin(self):
+        a, b = self.objects["a"], self.objects["b"]
+        self.assertNotEqual(a.data, b.data)
+        self.assertNotEqual(a.data.shape_keys, b.data.shape_keys)
+        self.assertEqual([m.object.name for m in b.modifiers], ["b.rig"])
+
+    def test_at_rest_the_skin_is_where_the_static_mesh_is(self):
+        a, c = self.objects["a"], self.objects["c"]
+        skin, static = self.evaluated(a), self.evaluated(c)
+        self.assertEqual(len(skin), len(static))
+        for axis in range(3):
+            self.assertAlmostEqual(min(p[axis] for p in skin), min(p[axis] for p in static), places=4)
+            self.assertAlmostEqual(max(p[axis] for p in skin), max(p[axis] for p in static), places=4)
+        self.assertAlmostEqual(min(p.z for p in skin), 0.25, places=4)
+
+    def test_a_cue_plays_the_bones_and_the_shape_keys(self):
+        a, b = self.objects["a"], self.objects["b"]
+        tracks = {t.name: t for t in b.data.shape_keys.animation_data.nla_tracks}
+        self.assertEqual(sorted(tracks), ["bend", "bulge"])
+        self.assertEqual((tracks["bend"].mute, tracks["bulge"].mute), (True, False))
+        self.assertEqual(tracks["bulge"].strips[0].action_slot.target_id_type, 'KEY')
+        bpy.context.scene.frame_set(13)
+        self.assertAlmostEqual(self.bulge(b), 1.0, places=4)
+        self.assertAlmostEqual(self.bulge(a), 0.0, places=4)
+
+    def test_a_state_plays_on_the_bones_and_on_the_skin(self):
+        a = self.objects["a"]
+        rest = self.evaluated(a, world=False)
+        self.assertEqual(sysml_scene.play(SKINNED_SCENE, "Demo::Column::s::bending"), [("a", "bend"), ("b", "bend")])
+        bpy.context.scene.frame_set(13)
+        bent = self.evaluated(a, world=False)
+        # The upper bone turns 60 degrees: the top of the column swings out.
+        self.assertGreater(max((p - q).length for p, q in zip(bent, rest)), 0.3)
+        self.assertAlmostEqual(self.bulge(a), 0.0, places=4)
+        bpy.context.scene.frame_set(1)
+        self.assertEqual(sysml_scene.play(SKINNED_SCENE, "Demo::Column::s::bulging"), [("a", "bulge"), ("b", "bulge")])
+        bpy.context.scene.frame_set(13)
+        self.assertAlmostEqual(self.bulge(a), 1.0, places=4)
+        swollen = self.evaluated(a, world=False)
+        self.assertAlmostEqual(max(abs(p.x) for p in swollen), 0.2, places=3)
+
+    def test_z_a_state_of_one_instance_plays_on_that_instance_only(self):
+        a, b = self.objects["a"], self.objects["b"]
+        rest = self.evaluated(a, world=False)
+        bpy.context.scene.frame_set(1)
+        self.assertEqual(sysml_scene.play(SKINNED_SCENE, "Demo::Column::s::bending"), [("a", "bend"), ("b", "bend")])
+        # The two columns are of one type: each is in its own state.
+        self.assertEqual(sysml_scene.play(SKINNED_SCENE, "Demo::Column::s::bulging", "b"), [("b", "bulge")])
+        self.assertEqual(sysml_scene.play(SKINNED_SCENE, "Demo::Column::s::bulging", "nowhere"), [])
+        bpy.context.scene.frame_set(13)
+        self.assertAlmostEqual(self.bulge(b), 1.0, places=4)
+        self.assertAlmostEqual(self.bulge(a), 0.0, places=4)
+        bent = self.evaluated(a, world=False)
+        self.assertGreater(max((p - q).length for p, q in zip(bent, rest)), 0.3)
+
 if __name__ == "__main__":
     argv = [sys.argv[0]] + (sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
     unittest.main(argv=argv)
